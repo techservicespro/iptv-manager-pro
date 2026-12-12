@@ -141,14 +141,14 @@ def playlist(t:str):
 def play(t:str,id:int):
  token(t); r=next((r for r in rows() if r['id']==id),None)
  if not r: raise HTTPException(404)
- return RedirectResponse(resolve(r),302,headers={'Cache-Control':'no-store'})
+ return deliver(r)
 @app.get('/',response_class=HTMLResponse)
 def home(a=Depends(admin)):
  items=''
  for r in rows():
   status=cache.get(r['id'],(0,None,'Non testé'))[2]
-  items+=f'<tr><td>{esc(r["name"])}</td><td>{esc(r["kind"])}</td><td>{esc(status)}</td><td><a href="/edit/{r["id"]}">Modifier</a> <form method="post" action="/test/{r["id"]}"><button>Tester</button></form><form method="post" action="/delete/{r["id"]}"><button>Supprimer</button></form></td></tr>'
- return page(f'<h1>IPTV Manager Pro V1.2</h1><p><a href="/lists">Gérer les playlists</a></p><p>Surveillance : 60 s · GitHub : 300 s</p><form method="post" action="/feed"><label>Playlist GitHub Raw<input name="url" required></label><button>Synchroniser automatiquement</button></form><p>{len(rows())} chaînes</p><p>Playlist : <a href="/p/{TOKEN}/playlist.m3u">{esc(BASE)}/p/{TOKEN}/playlist.m3u</a></p><a href="/edit/0">Ajouter une chaîne</a> · <a href="/export">Sauvegarde JSON</a><table><tr><th>Chaîne</th><th>Type</th><th>État</th><th>Actions</th></tr>{items}</table><h2>Importer M3U</h2><form method="post" action="/import"><textarea name="data" required></textarea><button>Importer les flux directs</button></form>')
+  items+=f'<tr><td>{esc(r["name"])}</td><td>{esc(r["kind"])}</td><td>{esc(status)}</td><td><a href="/connection/{r["id"]}">Connexion</a> <a href="/edit/{r["id"]}">Modifier</a> <form method="post" action="/test/{r["id"]}"><button>Tester</button></form><form method="post" action="/delete/{r["id"]}"><button>Supprimer</button></form></td></tr>'
+ return page(f'<h1>IPTV Manager Pro V1.3</h1><p><a href="/lists">Gérer les playlists</a> · <a href="/connections">Connexions et trafic</a></p><p>Surveillance : 60 s · GitHub : 300 s</p><form method="post" action="/feed"><label>Playlist GitHub Raw<input name="url" required></label><button>Synchroniser automatiquement</button></form><p>{len(rows())} chaînes</p><p>Playlist : <a href="/p/{TOKEN}/playlist.m3u">{esc(BASE)}/p/{TOKEN}/playlist.m3u</a></p><a href="/edit/0">Ajouter une chaîne</a> · <a href="/export">Sauvegarde JSON</a><table><tr><th>Chaîne</th><th>Type</th><th>État</th><th>Actions</th></tr>{items}</table><h2>Importer M3U</h2><form method="post" action="/import"><textarea name="data" required></textarea><button>Importer les flux directs</button></form>')
 def page(body): return '<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{font:16px system-ui;max-width:960px;margin:30px auto;padding:15px;background:#f4f6fa;color:#17243b}table{width:100%;background:white;margin:20px 0}td,th{padding:10px;text-align:left}td form{display:inline}input,select,textarea,button{padding:10px;margin:5px;max-width:95%}label{display:block}input,textarea{width:90%}a{color:#1456a0}</style>'+body+'</html>'
 @app.get('/edit/{id}',response_class=HTMLResponse)
 def edit(id:int,a=Depends(admin)):
@@ -172,7 +172,7 @@ def save(id:int,request:Request,name:str=Form(...),url:str=Form(...),kind:str=Fo
 @app.post('/delete/{id}')
 def delete(id:int,request:Request,a=Depends(admin)):
  origin(request)
- with closing(db()) as c: c.execute('DELETE FROM members WHERE cid=?',(id,)); c.execute('DELETE FROM feed_items WHERE channel=?',(id,)); c.execute('DELETE FROM channels WHERE id=?',(id,)); c.commit()
+ with closing(db()) as c: c.execute('DELETE FROM members WHERE cid=?',(id,)); c.execute('DELETE FROM feed_items WHERE channel=?',(id,)); c.execute('DELETE FROM relay_channels WHERE cid=?',(id,)); c.execute('DELETE FROM channels WHERE id=?',(id,)); c.commit()
  with lock: cache.pop(id,None)
  return RedirectResponse('/',303)
 @app.post('/test/{id}')
@@ -220,7 +220,7 @@ def custom_play(key:str,cid:int):
   p=private_list(c,key)
   r=c.execute('SELECT channels.* FROM channels JOIN members ON channels.id=members.cid WHERE members.pid=? AND channels.id=?',(p['id'],cid)).fetchone()
   if not r: raise HTTPException(404)
- return RedirectResponse(resolve(dict(r)),302,headers={'Cache-Control':'no-store'})
+ return deliver(dict(r))
 @app.get('/lists',response_class=HTMLResponse)
 def lists(a=Depends(admin)):
  with closing(db()) as c:
@@ -294,3 +294,6 @@ def delete_list(pid:int,request:Request,a=Depends(admin)):
   for table in ('members','playlist_feeds'): c.execute(f'DELETE FROM {table} WHERE pid=?',(pid,))
   c.execute('DELETE FROM playlists WHERE id=?',(pid,)); c.commit()
  return RedirectResponse('/lists',303)
+
+from relay import setup
+deliver=setup(globals())
