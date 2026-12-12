@@ -40,23 +40,23 @@ def probe(u):
  # Relative segments require the original manifest URL, not a cached body.
  return final,True
 def resolve(r,force=False):
- key=r['id']; now=time.monotonic(); signature=(r['kind'],r['url'],r['backup'])
+ key=r['id']; now=time.monotonic(); signature=(r['kind'],r['url'],r['backup'],*extra(r['id']))
  with lock:
   old=cache.get(key)
   if old and len(old)>3 and old[3]==signature and old[0]>now and not force: return old[1]
  with slots:
-  for u in (r['url'],r['backup']):
+  for u in (r['url'],r['backup'],*extra(r['id'])):
    if not u: continue
    try:
-    if r['kind']=='direct' or u==r['backup']: out=u
+    if r['kind']=='direct' or u!=r['url']: out=u
     else:
      out=subprocess.check_output(['yt-dlp','--ignore-config','--js-runtimes','deno:/usr/local/bin/deno','--no-playlist','--no-warnings','--socket-timeout','10','-f','best[protocol^=m3u8]/best','-g','--',u],timeout=35,text=True,stderr=subprocess.DEVNULL).strip()
     if not valid(out) or '\n' in out: continue
     start=time.monotonic(); out,checked=probe(out)
     if not valid(out): continue
-    status=('HLS accessible' if checked else 'URL résolue, lecture non vérifiée')+(' · secours' if u==r['backup'] else '')+f' · {int((time.monotonic()-start)*1000)} ms · '+datetime.now().strftime('%H:%M:%S')
+    status=('HLS accessible' if checked else 'URL résolue, lecture non vérifiée')+(' · secours' if u!=r['url'] else '')+f' · {int((time.monotonic()-start)*1000)} ms · '+datetime.now().strftime('%H:%M:%S')
     # Do not cache a signed redirect target: expiry and client binding are unknown.
-    if r['kind']=='direct' or u==r['backup']: out=u
+    if r['kind']=='direct' or u!=r['url']: out=u
     with lock: cache[key]=(time.monotonic()+55,out,status,signature)
     return out
    except Exception: pass
@@ -111,7 +111,7 @@ def worker():
    start=time.monotonic()
    try:
     backup_db()
-    if start>=next_sync: sync_feeds(); next_sync=start+300
+    if start>=next_sync: sync_feeds(); sync_advanced(); next_sync=start+300
     def check(r):
      try: resolve(r,True)
      except Exception: pass
@@ -148,31 +148,33 @@ def home(a=Depends(admin)):
  for r in rows():
   status=cache.get(r['id'],(0,None,'Non testé'))[2]
   items+=f'<tr><td>{esc(r["name"])}</td><td>{esc(r["kind"])}</td><td>{esc(status)}</td><td><a href="/connection/{r["id"]}">Connexion</a> <a href="/edit/{r["id"]}">Modifier</a> <form method="post" action="/test/{r["id"]}"><button>Tester</button></form><form method="post" action="/delete/{r["id"]}"><button>Supprimer</button></form></td></tr>'
- return page(f'<h1>IPTV Manager Pro V1.3</h1><p><a href="/lists">Gérer les playlists</a> · <a href="/connections">Connexions et trafic</a></p><p>Surveillance : 60 s · GitHub : 300 s</p><form method="post" action="/feed"><label>Playlist GitHub Raw<input name="url" required></label><button>Synchroniser automatiquement</button></form><p>{len(rows())} chaînes</p><p>Playlist : <a href="/p/{TOKEN}/playlist.m3u">{esc(BASE)}/p/{TOKEN}/playlist.m3u</a></p><a href="/edit/0">Ajouter une chaîne</a> · <a href="/export">Sauvegarde JSON</a><table><tr><th>Chaîne</th><th>Type</th><th>État</th><th>Actions</th></tr>{items}</table><h2>Importer M3U</h2><form method="post" action="/import"><textarea name="data" required></textarea><button>Importer les flux directs</button></form>')
+ return page(f'<h1>IPTV Manager Pro V1.4</h1><p><a href="/lists">Gérer les playlists</a> · <a href="/connections">Connexions et trafic</a></p><p>Surveillance : 60 s · GitHub : 300 s</p><form method="post" action="/feed"><label>Playlist GitHub Raw<input name="url" required></label><button>Synchroniser automatiquement</button></form><p>{len(rows())} chaînes</p><p>Playlist : <a href="/p/{TOKEN}/playlist.m3u">{esc(BASE)}/p/{TOKEN}/playlist.m3u</a></p><a href="/edit/0">Ajouter une chaîne</a> · <a href="/export">Sauvegarde JSON</a><table><tr><th>Chaîne</th><th>Type</th><th>État</th><th>Actions</th></tr>{items}</table><h2><a href="/advanced">Import avancé et sécurité</a></h2><h2>Importer M3U</h2><form method="post" action="/import"><textarea name="data" required></textarea><button>Importer les flux directs</button></form>')
 def page(body): return '<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{font:16px system-ui;max-width:960px;margin:30px auto;padding:15px;background:#f4f6fa;color:#17243b}table{width:100%;background:white;margin:20px 0}td,th{padding:10px;text-align:left}td form{display:inline}input,select,textarea,button{padding:10px;margin:5px;max-width:95%}label{display:block}input,textarea{width:90%}a{color:#1456a0}</style>'+body+'</html>'
 @app.get('/edit/{id}',response_class=HTMLResponse)
 def edit(id:int,a=Depends(admin)):
  r=next((r for r in rows() if r['id']==id),{})
+ b2,b3=extra(id)
  fields=''.join(f'<label>{label}<input name="{k}" value="{esc(r.get(k,""))}" {"required" if k in ("name","url") else ""}></label>' for k,label in [('name','Nom'),('url','Source autorisée'),('backup','Secours direct'),('logo','Logo URL'),('category','Catégorie'),('tvg','Identifiant EPG')])
  opts=''.join(f'<option value="{k}" {"selected" if r.get("kind")==k else ""}>{v}</option>' for k,v in [('direct','Flux direct HLS / TS'),('web','Page YouTube / Dailymotion / Web')])
- return page(f'<h1>Chaîne</h1><form method="post" action="/save/{id}">{fields}<select name="kind">{opts}</select><button>Enregistrer</button></form><a href="/">Retour</a>')
+ return page(f'<h1>Chaîne</h1><form method="post" action="/save/{id}">{fields}<div id="extras"><label {"" if b2 else "hidden"}>Secours 2<input name="b2" value="{esc(b2)}"></label><label {"" if b3 else "hidden"}>Secours 3<input name="b3" value="{esc(b3)}"></label></div><button type="button" onclick="let e=document.querySelector(&quot;#extras label[hidden]&quot;);if(e)e.hidden=false">+ Ajouter un secours</button><select name="kind">{opts}</select><button>Enregistrer</button></form><a href="/">Retour</a>')
 def origin(req):
  if req.headers.get('origin')!=BASE: raise HTTPException(403,'Origine invalide')
 @app.post('/save/{id}')
-def save(id:int,request:Request,name:str=Form(...),url:str=Form(...),kind:str=Form(...),backup:str=Form(''),logo:str=Form(''),category:str=Form(''),tvg:str=Form(''),a=Depends(admin)):
+def save(id:int,request:Request,name:str=Form(...),url:str=Form(...),kind:str=Form(...),backup:str=Form(''),b2:str=Form(''),b3:str=Form(''),logo:str=Form(''),category:str=Form(''),tvg:str=Form(''),a=Depends(admin)):
  origin(request)
- if kind not in ('direct','web') or not valid(url) or (backup and not valid(backup)): raise HTTPException(400,'URL invalide')
+ if kind not in ('direct','web') or not valid(url) or any(u and not valid(u) for u in (backup,b2,b3)): raise HTTPException(400,'URL invalide')
  with closing(db()) as c:
   vals=(name,kind,url,backup,logo,category,tvg)
+  if id and not c.execute('SELECT 1 FROM channels WHERE id=?',(id,)).fetchone(): raise HTTPException(404)
   if id: c.execute('UPDATE channels SET name=?,kind=?,url=?,backup=?,logo=?,category=?,tvg=? WHERE id=?',vals+(id,))
-  else: c.execute('INSERT INTO channels(name,kind,url,backup,logo,category,tvg) VALUES(?,?,?,?,?,?,?)',vals)
-  c.commit()
+  else: id=c.execute('INSERT INTO channels(name,kind,url,backup,logo,category,tvg) VALUES(?,?,?,?,?,?,?)',vals).lastrowid
+  c.execute('INSERT OR REPLACE INTO extra_sources VALUES(?,?,?)',(id,b2,b3)); c.commit()
  with lock: cache.pop(id,None)
  return RedirectResponse('/',303)
 @app.post('/delete/{id}')
 def delete(id:int,request:Request,a=Depends(admin)):
  origin(request)
- with closing(db()) as c: c.execute('DELETE FROM members WHERE cid=?',(id,)); c.execute('DELETE FROM feed_items WHERE channel=?',(id,)); c.execute('DELETE FROM relay_channels WHERE cid=?',(id,)); c.execute('DELETE FROM channels WHERE id=?',(id,)); c.commit()
+ with closing(db()) as c: c.execute('DELETE FROM extra_sources WHERE cid=?',(id,)); c.execute('DELETE FROM advanced_items WHERE cid=?',(id,)); c.execute('DELETE FROM members WHERE cid=?',(id,)); c.execute('DELETE FROM feed_items WHERE channel=?',(id,)); c.execute('DELETE FROM relay_channels WHERE cid=?',(id,)); c.execute('DELETE FROM channels WHERE id=?',(id,)); c.commit()
  with lock: cache.pop(id,None)
  return RedirectResponse('/',303)
 @app.post('/test/{id}')
@@ -297,3 +299,10 @@ def delete_list(pid:int,request:Request,a=Depends(admin)):
 
 from relay import setup
 deliver=setup(globals())
+
+from advanced import setup as setup_advanced
+sync_advanced=setup_advanced(globals())
+def extra(cid):
+ with closing(db()) as c:
+  r=c.execute("SELECT b2,b3 FROM extra_sources WHERE cid=?",(cid,)).fetchone()
+  return tuple(r) if r else ("","")

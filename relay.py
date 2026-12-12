@@ -44,7 +44,7 @@ def setup(ns):
     last=time.monotonic()
    try:
     cmd,path=prefix(p if mode=='proxy' else None)
-    for u in (r['url'],r['backup']):
+    for u in (r['url'],r['backup'],*ns['extra'](r['id'])):
      if not u or not ns['valid'](u): continue
      proc=subprocess.Popen(cmd+['ffmpeg','-nostdin','-hide_banner','-loglevel','quiet','-rw_timeout','15000000','-protocol_whitelist','http,https,tcp,tls,crypto','-i',u,'-map','0:v:0?','-map','0:a:0?','-c','copy','-f','mpegts','pipe:1'],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,start_new_session=True)
      import select
