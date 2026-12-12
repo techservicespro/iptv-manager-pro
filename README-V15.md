@@ -1,0 +1,4 @@
+# V1.5 — Navigation (première étape)
+Base : V1.4.3. Recherche instantanée et filtre group-title (catégorie existante), export M3U filtré, page de lecture HTML5 native. Les lignes filtrées restent dans le formulaire pour conserver les affectations lors de l'enregistrement. Aucun changement de schéma. Les liens exportés utilisent le jeton existant : ne pas partager publiquement.
+Installation : sauvegarder app.py, relay.py, advanced.py et browser.py s'il existe, puis installer les quatre fichiers dans /opt/iptv-manager et redémarrer iptv-manager. Retour arrière : restaurer les fichiers sauvegardés et redémarrer.
+Limites : Xtream Codes, VOD, séries, groupes hiérarchiques distincts et lecteur HLS/DASH JavaScript non implémentés. Le navigateur peut ne pas lire MPEG-TS ou HLS. Le mode direct expose toujours la source. Les limites de sécurité V1.4 restent présentes. Test de compilation et import FastAPI seulement ; aucun test VPS.
