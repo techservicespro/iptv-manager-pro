@@ -148,7 +148,7 @@ def home(a=Depends(admin)):
  for r in rows():
   status=cache.get(r['id'],(0,None,'Non testé'))[2]
   items+=f'<tr><td>{esc(r["name"])}</td><td>{esc(r["kind"])}</td><td>{esc(status)}</td><td><a href="/connection/{r["id"]}">Connexion</a> <a href="/edit/{r["id"]}">Modifier</a> <form method="post" action="/test/{r["id"]}"><button>Tester</button></form><form method="post" action="/delete/{r["id"]}"><button>Supprimer</button></form></td></tr>'
- return page(f'<h1>IPTV Manager Pro V1.4</h1><p><a href="/lists">Gérer les playlists</a> · <a href="/connections">Connexions et trafic</a></p><p>Surveillance : 60 s · GitHub : 300 s</p><form method="post" action="/feed"><label>Playlist GitHub Raw<input name="url" required></label><button>Synchroniser automatiquement</button></form><p>{len(rows())} chaînes</p><p>Playlist : <a href="/p/{TOKEN}/playlist.m3u">{esc(BASE)}/p/{TOKEN}/playlist.m3u</a></p><a href="/edit/0">Ajouter une chaîne</a> · <a href="/export">Sauvegarde JSON</a><table><tr><th>Chaîne</th><th>Type</th><th>État</th><th>Actions</th></tr>{items}</table><h2><a href="/advanced">Import avancé et sécurité</a></h2><h2>Importer M3U</h2><form method="post" action="/import"><textarea name="data" required></textarea><button>Importer les flux directs</button></form>')
+ return page(f'<h1>IPTV Manager Pro V1.4</h1><p><a href="/lists">Gérer les playlists</a> · <a href="/lists#creation">+ Créer une playlist</a> · <a href="/connections">Connexions et trafic</a></p><p>Surveillance : 60 s · GitHub : 300 s</p><form method="post" action="/feed"><label>Playlist GitHub Raw<input name="url" required></label><button>Synchroniser automatiquement</button></form><p>{len(rows())} chaînes</p><p>Playlist : <a href="/p/{TOKEN}/playlist.m3u">{esc(BASE)}/p/{TOKEN}/playlist.m3u</a></p><a href="/edit/0">Ajouter une chaîne</a> · <a href="/export">Sauvegarde JSON</a><table><tr><th>Chaîne</th><th>Type</th><th>État</th><th>Actions</th></tr>{items}</table><h2><a href="/advanced">Import avancé et sécurité</a></h2><h2>Importer M3U</h2><form method="post" action="/import"><textarea name="data" required></textarea><button>Importer les flux directs</button></form>')
 def page(body): return '<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{font:16px system-ui;max-width:960px;margin:30px auto;padding:15px;background:#f4f6fa;color:#17243b}table{width:100%;background:white;margin:20px 0}td,th{padding:10px;text-align:left}td form{display:inline}input,select,textarea,button{padding:10px;margin:5px;max-width:95%}label{display:block}input,textarea{width:90%}a{color:#1456a0}</style>'+body+'</html>'
 @app.get('/edit/{id}',response_class=HTMLResponse)
 def edit(id:int,a=Depends(admin)):
@@ -227,7 +227,7 @@ def custom_play(key:str,cid:int):
 def lists(a=Depends(admin)):
  with closing(db()) as c:
   rr=c.execute('SELECT p.*, (SELECT COUNT(*) FROM members WHERE pid=p.id) AS n FROM playlists p ORDER BY id').fetchall()
- body='<h1>Playlists personnalisées</h1><a href="/">Accueil</a><form method="post" action="/lists/create"><input name="name" required maxlength="100" placeholder="Nom de la playlist"><button>Créer</button></form>'
+ body='<h1>Playlists personnalisées</h1><a href="/">Accueil</a><form id="creation" method="post" action="/lists/create"><input name="name" required maxlength="100" placeholder="Nom de la playlist"><button>+ Créer une playlist vide</button></form><p>Aucune chaîne ajoutée automatiquement.</p>'
  for r in rr:
   link=f'{BASE}/l/{r["secret"]}/playlist.m3u'
   body+=f'<p><a href="/lists/{r["id"]}">{esc(r["name"])}</a> · {r["n"]} chaînes · {"Active" if r["enabled"] else "Inactive"}<br><input readonly value="{esc(link)}"><button type="button" onclick="navigator.clipboard.writeText(this.previousElementSibling.value)">Copier</button></p>'
@@ -244,10 +244,16 @@ def edit_list(pid:int,a=Depends(admin)):
  with closing(db()) as c:
   p=list_row(c,pid); mm={r[0]:r[1] for r in c.execute('SELECT cid,position FROM members WHERE pid=?',(pid,))}; feeds=c.execute('SELECT feed FROM playlist_feeds WHERE pid=?',(pid,)).fetchall()
  rr=sorted(rows(),key=lambda r:(mm.get(r['id'],10**9),r['id']))
- body=f'<h1>{esc(p["name"])}</h1><a href="/lists">Retour</a><form method="post" action="/lists/{pid}/save"><label>Nom<input name="name" required maxlength="100" value="{esc(p["name"])}"></label><label><input style="width:auto" type="checkbox" name="enabled" value="1" {"checked" if p["enabled"] else ""}>Active</label><table><tr><th>Inclure</th><th>Chaîne</th><th>Catégorie</th><th>Ordre</th></tr>'
- for i,r in enumerate(rr):
+ included=[r for r in rr if r['id'] in mm]; available=[r for r in rr if r['id'] not in mm]
+ body=f'<h1>{esc(p["name"])}</h1><a href="/lists">Retour</a><p>{len(included)} chaîne(s) dans cette playlist.</p><a href="/advanced">Importer des chaînes</a><form method="post" action="/lists/{pid}/save"><label>Nom<input name="name" required maxlength="100" value="{esc(p["name"])}"></label><label><input style="width:auto" type="checkbox" name="enabled" value="1" {"checked" if p["enabled"] else ""}>Active</label><table><tr><th>Inclure</th><th>Chaîne</th><th>Catégorie</th><th>Ordre</th></tr>'
+ for i,r in enumerate(included):
   cid=r['id']; body+=f'<tr><td><input style="width:auto" type="checkbox" name="cid" value="{cid}" {"checked" if cid in mm else ""}></td><td>{esc(r["name"])}</td><td>{esc(r["category"])}</td><td><input type="number" min="0" max="999999" name="pos_{cid}" value="{mm.get(cid,i+1)}"></td></tr>'
- body+=f'</table><button>Enregistrer</button></form><form method="post" action="/lists/{pid}/category"><select name="category">'+''.join(f'<option>{esc(cat)}</option>' for cat in sorted({r['category'] for r in rr if r['category']}))+f'</select><button>Ajouter toute la catégorie</button></form><h2>Sources GitHub</h2><form method="post" action="/lists/{pid}/feed"><input name="url" required placeholder="https://raw.githubusercontent.com/..."><button>Associer</button></form>'
+ if not included: body+='<tr><td colspan="4">Playlist vide — aucune chaîne.</td></tr>'
+ body+='</table><details><summary>+ Ajouter des chaînes du catalogue (facultatif)</summary><table><tr><th>Inclure</th><th>Chaîne</th><th>Catégorie</th><th>Ordre</th></tr>'
+ for i,r in enumerate(available):
+  cid=r['id']; body+=f'<tr><td><input style="width:auto" type="checkbox" name="cid" value="{cid}"></td><td>{esc(r["name"])}</td><td>{esc(r["category"])}</td><td><input type="number" min="0" max="999999" name="pos_{cid}" value="{len(included)+i+1}"></td></tr>'
+ body+='</table></details>'
+ body+=f'<button>Enregistrer</button></form><form method="post" action="/lists/{pid}/category"><select name="category">'+''.join(f'<option>{esc(cat)}</option>' for cat in sorted({r['category'] for r in rr if r['category']}))+f'</select><button>Ajouter toute la catégorie</button></form><h2>Sources GitHub</h2><form method="post" action="/lists/{pid}/feed"><input name="url" required placeholder="https://raw.githubusercontent.com/..."><button>Associer</button></form>'
  for (f,) in feeds: body+=f'<form method="post" action="/lists/{pid}/unfeed"><input type="hidden" name="url" value="{esc(f)}">{esc(f)} <button>Dissocier</button></form>'
  for action,label in [('rotate','Renouveler le jeton'),('delete','Supprimer la playlist')]: body+=f'<form method="post" action="/lists/{pid}/{action}" onsubmit="return confirm(&quot;Confirmer cette action ?&quot;)"><button>{label}</button></form>'
  return page(body)

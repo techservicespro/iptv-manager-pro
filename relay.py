@@ -2,7 +2,7 @@
 import os, time, threading, subprocess, tempfile, sqlite3, re, signal
 from contextlib import closing
 from fastapi import HTTPException
-from fastapi.responses import StreamingResponse, RedirectResponse
+from fastapi.responses import StreamingResponse, RedirectResponse, HTMLResponse
 from urllib.parse import urlsplit
 
 def setup(ns):
@@ -76,12 +76,12 @@ def setup(ns):
    except subprocess.TimeoutExpired: os.killpg(proc.pid,signal.SIGKILL); proc.wait()
    except ProcessLookupError: pass
   if proc.stdout: proc.stdout.close()
- @app.get('/connections')
+ @app.get('/connections', response_class=HTMLResponse)
  def connections(a=Depends(admin)):
   with closing(db()) as c:
    pp=c.execute('SELECT id,name,kind,host,port FROM connections').fetchall(); today=c.execute("SELECT COALESCE(SUM(bytes),0) FROM traffic WHERE day=date('now')").fetchone()[0]; month=c.execute("SELECT COALESCE(SUM(bytes),0) FROM traffic WHERE day>=date('now','start of month')").fetchone()[0]
   items=''.join(f'<p>{esc(p[1])} · {esc(p[2])} · {esc(p[3])}:{p[4]} <form method="post" action="/connections/{p[0]}/test"><button>Tester IP</button></form></p>' for p in pp)
-  return page(f'<h1>Connexions V1.3</h1><a href="/">Retour</a><p>Relais actifs : {active[0]}/4 · Débit récent : {(recent[2] if active[0] and time.monotonic()-recent[1]<15 else 0)/1e6:.2f} Mbit/s · Aujourd’hui : {today/1e9:.3f} Go · Mois : {month/1e9:.3f} Go</p>{items}<form method="post" action="/connections/add"><input name="name" placeholder="Nom" required><select name="kind"><option>http</option><option>socks5</option></select><input name="host" placeholder="IPv4 du proxy" required><input name="port" type="number" required><input name="username" placeholder="Utilisateur"><input name="password" type="password" placeholder="Mot de passe"><button>Ajouter</button></form>')
+  return page(f'<h1>Connexions et trafic</h1><a href="/">Retour</a><p>Relais actifs : {active[0]}/4 · Débit récent : {(recent[2] if active[0] and time.monotonic()-recent[1]<15 else 0)/1e6:.2f} Mbit/s · Aujourd’hui : {today/1e9:.3f} Go · Mois : {month/1e9:.3f} Go</p>{items}<form method="post" action="/connections/add"><input name="name" placeholder="Nom" required><select name="kind"><option>http</option><option>socks5</option></select><input name="host" placeholder="IPv4 du proxy" required><input name="port" type="number" required><input name="username" placeholder="Utilisateur"><input name="password" type="password" placeholder="Mot de passe"><button>Ajouter</button></form>')
  @app.post('/connections/add')
  def add(request:Request,name:str=Form(...),kind:str=Form(...),host:str=Form(...),port:int=Form(...),username:str=Form(''),password:str=Form(''),a=Depends(admin)):
   origin(request)
@@ -92,7 +92,7 @@ def setup(ns):
   with closing(db()) as c:
    c.execute('INSERT INTO connections(name,kind,host,port,username,password) VALUES(?,?,?,?,?,?)',(name,kind,host,port,username,password)); c.commit()
   return RedirectResponse('/connections',303)
- @app.post('/connections/{pid}/test')
+ @app.post('/connections/{pid}/test', response_class=HTMLResponse)
  def test(pid:int,request:Request,a=Depends(admin)):
   origin(request)
   with closing(db()) as c: p=c.execute('SELECT * FROM connections WHERE id=?',(pid,)).fetchone()
@@ -103,7 +103,7 @@ def setup(ns):
    return page(f'<p>{time.monotonic()-start:.2f} s</p><pre>{esc(result)}</pre><a href="/connections">Retour</a>')
   except Exception: raise HTTPException(502,'Test proxy échoué')
   finally: os.unlink(path)
- @app.get('/connection/{cid}')
+ @app.get('/connection/{cid}', response_class=HTMLResponse)
  def channel(cid:int,a=Depends(admin)):
   mode,p=config(cid)
   with closing(db()) as c: pp=c.execute('SELECT id,name FROM connections').fetchall()
