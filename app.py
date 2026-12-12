@@ -144,6 +144,9 @@ def play(t:str,id:int):
  return deliver(r)
 @app.get('/',response_class=HTMLResponse)
 def home(a=Depends(admin)):
+ return page('<h1>IPTV Manager Pro V1.4.3</h1><p><a href="/lists">Choisir une playlist</a> · <a href="/lists#creation">+ Créer une playlist</a> · <a href="/catalogue">Catalogue principal</a> · <a href="/connections">Connexions et trafic</a> · <a href="/advanced">Import avancé</a> · <a href="/export">Sauvegarde JSON</a></p><p>Sélectionnez une playlist pour afficher ses chaînes.</p>')
+@app.get('/catalogue',response_class=HTMLResponse)
+def catalogue(a=Depends(admin)):
  items=''
  for r in rows():
   status=cache.get(r['id'],(0,None,'Non testé'))[2]
@@ -151,26 +154,29 @@ def home(a=Depends(admin)):
  return page(f'<h1>IPTV Manager Pro V1.4</h1><p><a href="/lists">Gérer les playlists</a> · <a href="/lists#creation">+ Créer une playlist</a> · <a href="/connections">Connexions et trafic</a></p><p>Surveillance : 60 s · GitHub : 300 s</p><form method="post" action="/feed"><label>Playlist GitHub Raw<input name="url" required></label><button>Synchroniser automatiquement</button></form><p>{len(rows())} chaînes</p><p>Playlist : <a href="/p/{TOKEN}/playlist.m3u">{esc(BASE)}/p/{TOKEN}/playlist.m3u</a></p><a href="/edit/0">Ajouter une chaîne</a> · <a href="/export">Sauvegarde JSON</a><table><tr><th>Chaîne</th><th>Type</th><th>État</th><th>Actions</th></tr>{items}</table><h2><a href="/advanced">Import avancé et sécurité</a></h2><h2>Importer M3U</h2><form method="post" action="/import"><textarea name="data" required></textarea><button>Importer les flux directs</button></form>')
 def page(body): return '<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{font:16px system-ui;max-width:960px;margin:30px auto;padding:15px;background:#f4f6fa;color:#17243b}table{width:100%;background:white;margin:20px 0}td,th{padding:10px;text-align:left}td form{display:inline}input,select,textarea,button{padding:10px;margin:5px;max-width:95%}label{display:block}input,textarea{width:90%}a{color:#1456a0}</style>'+body+'</html>'
 @app.get('/edit/{id}',response_class=HTMLResponse)
-def edit(id:int,a=Depends(admin)):
+def edit(id:int,pid:int=0,a=Depends(admin)):
  r=next((r for r in rows() if r['id']==id),{})
  b2,b3=extra(id)
  fields=''.join(f'<label>{label}<input name="{k}" value="{esc(r.get(k,""))}" {"required" if k in ("name","url") else ""}></label>' for k,label in [('name','Nom'),('url','Source autorisée'),('backup','Secours direct'),('logo','Logo URL'),('category','Catégorie'),('tvg','Identifiant EPG')])
  opts=''.join(f'<option value="{k}" {"selected" if r.get("kind")==k else ""}>{v}</option>' for k,v in [('direct','Flux direct HLS / TS'),('web','Page YouTube / Dailymotion / Web')])
- return page(f'<h1>Chaîne</h1><form method="post" action="/save/{id}">{fields}<div id="extras"><label {"" if b2 else "hidden"}>Secours 2<input name="b2" value="{esc(b2)}"></label><label {"" if b3 else "hidden"}>Secours 3<input name="b3" value="{esc(b3)}"></label></div><button type="button" onclick="let e=document.querySelector(&quot;#extras label[hidden]&quot;);if(e)e.hidden=false">+ Ajouter un secours</button><select name="kind">{opts}</select><button>Enregistrer</button></form><a href="/">Retour</a>')
+ return page(f'<h1>Chaîne</h1><form method="post" action="/save/{id}?pid={pid}">{fields}<div id="extras"><label {"" if b2 else "hidden"}>Secours 2<input name="b2" value="{esc(b2)}"></label><label {"" if b3 else "hidden"}>Secours 3<input name="b3" value="{esc(b3)}"></label></div><button type="button" onclick="let e=document.querySelector(&quot;#extras label[hidden]&quot;);if(e)e.hidden=false">+ Ajouter un secours</button><select name="kind">{opts}</select><button>Enregistrer</button></form><a href="{back(pid)}">Retour</a>')
+def back(pid): return f'/lists/{pid}' if pid else '/catalogue'
 def origin(req):
  if req.headers.get('origin')!=BASE: raise HTTPException(403,'Origine invalide')
 @app.post('/save/{id}')
-def save(id:int,request:Request,name:str=Form(...),url:str=Form(...),kind:str=Form(...),backup:str=Form(''),b2:str=Form(''),b3:str=Form(''),logo:str=Form(''),category:str=Form(''),tvg:str=Form(''),a=Depends(admin)):
+def save(id:int,request:Request,name:str=Form(...),url:str=Form(...),kind:str=Form(...),backup:str=Form(''),b2:str=Form(''),b3:str=Form(''),logo:str=Form(''),category:str=Form(''),tvg:str=Form(''),pid:int=0,a=Depends(admin)):
  origin(request)
  if kind not in ('direct','web') or not valid(url) or any(u and not valid(u) for u in (backup,b2,b3)): raise HTTPException(400,'URL invalide')
  with closing(db()) as c:
+  if pid: list_row(c,pid)
   vals=(name,kind,url,backup,logo,category,tvg)
   if id and not c.execute('SELECT 1 FROM channels WHERE id=?',(id,)).fetchone(): raise HTTPException(404)
   if id: c.execute('UPDATE channels SET name=?,kind=?,url=?,backup=?,logo=?,category=?,tvg=? WHERE id=?',vals+(id,))
   else: id=c.execute('INSERT INTO channels(name,kind,url,backup,logo,category,tvg) VALUES(?,?,?,?,?,?,?)',vals).lastrowid
+  if pid: add_member(c,pid,id)
   c.execute('INSERT OR REPLACE INTO extra_sources VALUES(?,?,?)',(id,b2,b3)); c.commit()
  with lock: cache.pop(id,None)
- return RedirectResponse('/',303)
+ return RedirectResponse(back(pid),303)
 @app.post('/delete/{id}')
 def delete(id:int,request:Request,a=Depends(admin)):
  origin(request)
@@ -178,12 +184,12 @@ def delete(id:int,request:Request,a=Depends(admin)):
  with lock: cache.pop(id,None)
  return RedirectResponse('/',303)
 @app.post('/test/{id}')
-def test(id:int,request:Request,a=Depends(admin)):
+def test(id:int,request:Request,pid:int=0,a=Depends(admin)):
  origin(request); r=next((r for r in rows() if r['id']==id),None)
  if not r: raise HTTPException(404)
  try: resolve(r,True)
  except HTTPException: pass
- return RedirectResponse('/',303)
+ return RedirectResponse(back(pid),303)
 @app.get('/export')
 def export(a=Depends(admin)): return rows()
 @app.post('/import')
@@ -245,10 +251,10 @@ def edit_list(pid:int,a=Depends(admin)):
   p=list_row(c,pid); mm={r[0]:r[1] for r in c.execute('SELECT cid,position FROM members WHERE pid=?',(pid,))}; feeds=c.execute('SELECT feed FROM playlist_feeds WHERE pid=?',(pid,)).fetchall()
  rr=sorted(rows(),key=lambda r:(mm.get(r['id'],10**9),r['id']))
  included=[r for r in rr if r['id'] in mm]; available=[r for r in rr if r['id'] not in mm]
- body=f'<h1>{esc(p["name"])}</h1><a href="/lists">Retour</a><p>{len(included)} chaîne(s) dans cette playlist.</p><a href="/advanced">Importer des chaînes</a><form method="post" action="/lists/{pid}/save"><label>Nom<input name="name" required maxlength="100" value="{esc(p["name"])}"></label><label><input style="width:auto" type="checkbox" name="enabled" value="1" {"checked" if p["enabled"] else ""}>Active</label><table><tr><th>Inclure</th><th>Chaîne</th><th>Catégorie</th><th>Ordre</th></tr>'
+ body=f'<h1>{esc(p["name"])}</h1><a href="/lists">Retour</a><p>{len(included)} chaîne(s) dans cette playlist.</p><a href="/advanced?pid={pid}">Importer des chaînes</a> · <a href="/edit/0?pid={pid}">+ Ajouter une chaîne</a><p>Lien privé : <input readonly value="{esc(BASE)}/l/{esc(p["secret"])}/playlist.m3u"></p><form method="post" action="/lists/{pid}/save"><label>Nom<input name="name" required maxlength="100" value="{esc(p["name"])}"></label><label><input style="width:auto" type="checkbox" name="enabled" value="1" {"checked" if p["enabled"] else ""}>Active</label><table><tr><th>Inclure</th><th>Chaîne</th><th>Catégorie</th><th>Ordre</th><th>État</th><th>Actions</th></tr>'
  for i,r in enumerate(included):
-  cid=r['id']; body+=f'<tr><td><input style="width:auto" type="checkbox" name="cid" value="{cid}" {"checked" if cid in mm else ""}></td><td>{esc(r["name"])}</td><td>{esc(r["category"])}</td><td><input type="number" min="0" max="999999" name="pos_{cid}" value="{mm.get(cid,i+1)}"></td></tr>'
- if not included: body+='<tr><td colspan="4">Playlist vide — aucune chaîne.</td></tr>'
+  cid=r['id']; body+=f'<tr><td><input style="width:auto" type="checkbox" name="cid" value="{cid}" {"checked" if cid in mm else ""}></td><td>{esc(r["name"])}</td><td>{esc(r["category"])}</td><td><input type="number" min="0" max="999999" name="pos_{cid}" value="{mm.get(cid,i+1)}"></td><td>{esc(cache.get(cid,(0,None,"Non testé"))[2])}</td><td><button formmethod="post" formaction="/test/{cid}?pid={pid}">TESTER</button> <a href="/edit/{cid}?pid={pid}">Modifier</a> <a href="/connection/{cid}?pid={pid}">Connexion</a> <button formmethod="post" formaction="/lists/{pid}/remove/{cid}" onclick="return confirm(&quot;Retirer cette chaîne de la playlist ?&quot;)">Supprimer</button></td></tr>'
+ if not included: body+='<tr><td colspan="6">Playlist vide — aucune chaîne.</td></tr>'
  body+='</table><details><summary>+ Ajouter des chaînes du catalogue (facultatif)</summary><table><tr><th>Inclure</th><th>Chaîne</th><th>Catégorie</th><th>Ordre</th></tr>'
  for i,r in enumerate(available):
   cid=r['id']; body+=f'<tr><td><input style="width:auto" type="checkbox" name="cid" value="{cid}"></td><td>{esc(r["name"])}</td><td>{esc(r["category"])}</td><td><input type="number" min="0" max="999999" name="pos_{cid}" value="{len(included)+i+1}"></td></tr>'
@@ -257,6 +263,12 @@ def edit_list(pid:int,a=Depends(admin)):
  for (f,) in feeds: body+=f'<form method="post" action="/lists/{pid}/unfeed"><input type="hidden" name="url" value="{esc(f)}">{esc(f)} <button>Dissocier</button></form>'
  for action,label in [('rotate','Renouveler le jeton'),('delete','Supprimer la playlist')]: body+=f'<form method="post" action="/lists/{pid}/{action}" onsubmit="return confirm(&quot;Confirmer cette action ?&quot;)"><button>{label}</button></form>'
  return page(body)
+@app.post('/lists/{pid}/remove/{cid}')
+def remove_member(pid:int,cid:int,request:Request,a=Depends(admin)):
+ origin(request)
+ with closing(db()) as c:
+  list_row(c,pid); c.execute('DELETE FROM members WHERE pid=? AND cid=?',(pid,cid)); c.commit()
+ return RedirectResponse(back(pid),303)
 @app.post('/lists/{pid}/save')
 async def save_list(pid:int,request:Request,a=Depends(admin)):
  origin(request); form=await request.form(); name=str(form.get('name','')).strip()
@@ -300,7 +312,7 @@ def delete_list(pid:int,request:Request,a=Depends(admin)):
  with closing(db()) as c:
   list_row(c,pid)
   for table in ('members','playlist_feeds'): c.execute(f'DELETE FROM {table} WHERE pid=?',(pid,))
-  c.execute('DELETE FROM playlists WHERE id=?',(pid,)); c.commit()
+  c.execute('DELETE FROM advanced_items WHERE fid IN (SELECT id FROM advanced_feeds WHERE pid=?)',(pid,)); c.execute('DELETE FROM advanced_feeds WHERE pid=?',(pid,)); c.execute('DELETE FROM playlists WHERE id=?',(pid,)); c.commit()
  return RedirectResponse('/lists',303)
 
 from relay import setup

@@ -104,14 +104,14 @@ def setup(ns):
   except Exception: raise HTTPException(502,'Test proxy échoué')
   finally: os.unlink(path)
  @app.get('/connection/{cid}', response_class=HTMLResponse)
- def channel(cid:int,a=Depends(admin)):
+ def channel(cid:int,pid:int=0,a=Depends(admin)):
   mode,p=config(cid)
   with closing(db()) as c: pp=c.execute('SELECT id,name FROM connections').fetchall()
   opts=''.join(f'<option value="{x[0]}" '+('selected' if p and p['id']==x[0] else '')+f'>{esc(x[1])}</option>' for x in pp)
   modes=''.join(f'<option value="{x}" '+('selected' if mode==x else '')+f'>{label}</option>' for x,label in [('direct','Direct'),('vps','Relais VPS'),('proxy','Proxy externe')])
-  return page(f'<h1>Connexion chaîne {cid}</h1><form method="post"><select name="mode">{modes}</select><select name="proxy"><option value="0">Aucun</option>{opts}</select><label><input type="checkbox" name="authorized" value="yes">Je dispose des droits de retransmission</label><button>Enregistrer</button></form><a href="/">Retour</a>')
+  return page(f'<h1>Connexion chaîne {cid}</h1><form method="post" action="/connection/{cid}?pid={pid}"><select name="mode">{modes}</select><select name="proxy"><option value="0">Aucun</option>{opts}</select><label><input type="checkbox" name="authorized" value="yes">Je dispose des droits de retransmission</label><button>Enregistrer</button></form><a href="{ns["back"](pid)}">Retour</a>')
  @app.post('/connection/{cid}')
- def assign(cid:int,request:Request,mode:str=Form(...),proxy:int=Form(0),authorized:str=Form(''),a=Depends(admin)):
+ def assign(cid:int,request:Request,mode:str=Form(...),proxy:int=Form(0),authorized:str=Form(''),pid:int=0,a=Depends(admin)):
   origin(request)
   with closing(db()) as c:
    r=c.execute('SELECT kind FROM channels WHERE id=?',(cid,)).fetchone()
@@ -119,5 +119,5 @@ def setup(ns):
    if mode not in ('direct','vps','proxy') or (mode!='direct' and (authorized!='yes' or r[0]!='direct')): raise HTTPException(400,'Source directe et autorisation requises')
    if mode=='proxy' and not c.execute('SELECT 1 FROM connections WHERE id=?',(proxy,)).fetchone(): raise HTTPException(400,'Proxy requis')
    c.execute('INSERT OR REPLACE INTO relay_channels VALUES(?,?,?)',(cid,mode,proxy if mode=='proxy' else None)); c.commit()
-  return RedirectResponse('/',303)
+  return RedirectResponse(ns['back'](pid),303)
  return deliver

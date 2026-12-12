@@ -67,9 +67,9 @@ def setup(ns):
     base,body=fetch_public(f['url']); import_entries(parse(body,base),f['pid'],f['id'])
    except Exception: print('Import distant échoué',flush=True)
  @app.get('/advanced', response_class=HTMLResponse)
- def ui(a=Depends(admin)):
+ def ui(pid:int=0,a=Depends(admin)):
   with closing(db()) as c:
-   opts=''.join(f'<option value="{r[0]}">{esc(r[1])}</option>' for r in c.execute('SELECT id,name FROM playlists'))
+   opts=''.join(f'<option value="{r[0]}" {"selected" if r[0]==pid else ""}>{esc(r[1])}</option>' for r in c.execute('SELECT id,name FROM playlists'))
    feeds=''.join(f'<form method="post" action="/advanced/remove/{r[0]}">Source #{r[0]} <button>Arrêter la synchronisation</button></form>' for r in c.execute('SELECT id FROM advanced_feeds'))
   return page(f'<h1>Import avancé</h1><a href="/">Accueil</a><form method="post" enctype="multipart/form-data"><label>Fichier M3U/M3U8<input type="file" name="file" accept=".m3u,.m3u8"></label><label>OU URL HTTPS<input name="url"></label><label>OU texte<textarea name="data"></textarea></label><select name="pid"><option value="0">Catalogue principal</option>{opts}</select><label><input type="checkbox" name="sync" value="yes">Synchroniser URL toutes les 5 minutes</label><button>Importer</button></form>{feeds}<form method="post" action="/advanced/rotate" onsubmit="return confirm(\'Invalider le lien principal ?\')"><button>Renouveler le jeton principal</button></form>')
  @app.post('/advanced')
@@ -91,7 +91,7 @@ def setup(ns):
     with closing(db()) as c:
      c.execute('INSERT OR IGNORE INTO advanced_feeds(url,pid) VALUES(?,?)',(u,pid)); fid=c.execute('SELECT id FROM advanced_feeds WHERE url=? AND pid=?',(u,pid)).fetchone()[0]; c.commit()
     import_entries(entries,pid,fid)
-   return RedirectResponse('/advanced',303)
+   return RedirectResponse(ns['back'](pid) if pid else '/advanced',303)
   except (ValueError,OSError,UnicodeError): raise HTTPException(400,'Import refusé : vérifier format, taille et URL HTTPS publique')
  @app.post('/advanced/remove/{fid}')
  def remove(fid:int,request:Request,a=Depends(admin)):
