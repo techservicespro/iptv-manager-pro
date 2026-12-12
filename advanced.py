@@ -2,7 +2,7 @@ import re, ipaddress, socket, http.client, ssl, time
 from urllib.parse import urlsplit,urljoin
 from contextlib import closing
 from fastapi import Depends, Request, HTTPException
-from fastapi.responses import RedirectResponse
+from fastapi.responses import RedirectResponse, HTMLResponse
 MAX=2*1024*1024
 
 def fetch_public(url):
@@ -66,7 +66,7 @@ def setup(ns):
    try:
     base,body=fetch_public(f['url']); import_entries(parse(body,base),f['pid'],f['id'])
    except Exception: print('Import distant échoué',flush=True)
- @app.get('/advanced')
+ @app.get('/advanced', response_class=HTMLResponse)
  def ui(a=Depends(admin)):
   with closing(db()) as c:
    opts=''.join(f'<option value="{r[0]}">{esc(r[1])}</option>' for r in c.execute('SELECT id,name FROM playlists'))
